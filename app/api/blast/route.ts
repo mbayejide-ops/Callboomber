@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 // JusCall Global API Base URL
+// CHANGE THIS IF YOUR DASHBOARD SHOWS A DIFFERENT ENDPOINT
 const JUSCALL_BASE_URL = 'https://api.juscall.global';
 
-// Helper to get Access Token from JusCall Global
 async function getJusCallAccessToken() {
   const email = process.env.JUSCALL_EMAIL;
   const password = process.env.JUSCALL_PASSWORD;
@@ -11,7 +11,7 @@ async function getJusCallAccessToken() {
   const clientSecret = process.env.JUSCALL_CLIENT_SECRET;
 
   if (!email || !password || !clientId || !clientSecret) {
-    throw new Error('Missing JusCall environment variables. Check .env.local or Vercel Env Vars.');
+    throw new Error('Missing JusCall environment variables. Check Vercel Env Vars.');
   }
 
   try {
@@ -42,7 +42,19 @@ async function getJusCallAccessToken() {
   }
 }
 
-// Main API Route
+async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 500) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      return await fetch(url, options);
+    } catch (error: any) {
+      if (i === retries - 1) throw error;
+      console.warn(`Fetch failed, retrying in ${delay}ms (Attempt ${i + 1}/${retries}): ${error.message}`);
+      await new Promise(res => setTimeout(res, delay));
+    }
+  }
+  throw new Error('Max retries exceeded');
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { phone, from } = await req.json();
@@ -55,7 +67,6 @@ export async function POST(req: NextRequest) {
     const token = await getJusCallAccessToken();
 
     // 2. Determine 'from' number
-    // If 'from' is not provided in request, use env var
     const finalFrom = from || process.env.JUSCALL_FROM_NUMBER;
     
     if (!finalFrom) {
@@ -65,25 +76,25 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Prepare Call Payload
-    // JusCall Global API v1 usually expects 'to' and 'from'
     const callPayload = {
       to: phone,
       from: finalFrom,
-      // direction is often implicit for POST /calls, but can be added if needed
-      // direction: 'outbound', 
     };
 
-    console.log(`Initiating call from ${finalFrom} to ${phone}`);
+    console.log(`Initiating call from ${finalFrom} to ${phone} via ${JUSCALL_BASE_URL}`);
 
-    // 4. Initiate Call via JusCall Global API
-    const callResponse = await fetch(`${JUSCALL_BASE_URL}/api/v1/calls`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(callPayload),
-    });
+    // 4. Initiate Call via JusCall Global API with Retry
+    const callResponse = await fetchWithRetry(
+      `${JUSCALL_BASE_URL}/api/v1/calls`, 
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(callPayload),
+      }
+    );
 
     const result = await callResponse.json();
 
