@@ -1,20 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-// Configuration
+// JusCall Global API Base URL
 const JUSCALL_BASE_URL = 'https://api.juscall.global';
 
-// Helper to get Access Token
+// Helper to get Access Token from JusCall Global
 async function getJusCallAccessToken() {
-  const email = process.env.JUSCALL_EMAIL;
-  const password = process.env.JUSCALL_PASSWORD;
-  const clientId = process.env.JUSCALL_CLIENT_ID;
-  const clientSecret = process.env.JUSCALL_CLIENT_SECRET;
-
-  // Fallback if env vars are not set (for local dev if you hardcoded them)
-  const finalEmail = email || 'your_hardcoded_email';
-  const finalPass = password || 'your_hardcoded_pass';
-  const finalClientID = clientId || 'your_hardcoded_client_id';
-  const finalClientSecret = clientSecret || 'your_hardcoded_secret';
+  // Use Env Vars if available, otherwise fallback to hardcoded values for local dev
+  const email = process.env.JUSCALL_EMAIL || 'your_email@company.com';
+  const password = process.env.JUSCALL_PASSWORD || 'your_strong_password';
+  const clientId = process.env.JUSCALL_CLIENT_ID || 'your_client_id';
+  const clientSecret = process.env.JUSCALL_CLIENT_SECRET || 'your_client_secret';
 
   try {
     const response = await fetch(`${JUSCALL_BASE_URL}/oauth/token`, {
@@ -24,10 +19,10 @@ async function getJusCallAccessToken() {
       },
       body: new URLSearchParams({
         grant_type: 'password',
-        username: finalEmail,
-        password: finalPass,
-        client_id: finalClientID,
-        client_secret: finalClientSecret,
+        username: email,
+        password: password,
+        client_id: clientId,
+        client_secret: clientSecret,
       }).toString(),
     });
 
@@ -39,7 +34,7 @@ async function getJusCallAccessToken() {
     const data = await response.json();
     return data.access_token;
   } catch (error) {
-    console.error('Error getting token:', error);
+    console.error('Error getting token from JusCall Global:', error);
     throw error;
   }
 }
@@ -66,7 +61,7 @@ export async function POST(req: NextRequest) {
       // metadata: { source: 'auto-blaster' }
     };
 
-    // 3. Initiate Call
+    // 3. Initiate Call via JusCall Global API
     const callResponse = await fetch(`${JUSCALL_BASE_URL}/api/v1/calls`, {
       method: 'POST',
       headers: {
@@ -83,12 +78,11 @@ export async function POST(req: NextRequest) {
     }
 
     // 4. Return Success
-    // 'result.id' is the call_id. If you want to force hangup after X seconds,
-    // you would need to use this ID in a separate DELETE request.
+    // 'result.id' is the call_id. 
     return NextResponse.json({ 
       success: true, 
       callId: result.id, 
-      message: `Call initiated to ${phone}` 
+      message: `Call initiated to ${phone} via JusCall Global` 
     });
 
   } catch (error: any) {
