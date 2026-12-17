@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 // JusCall Global API Base URL
-// CHANGE THIS IF YOUR DASHBOARD SHOWS A DIFFERENT ENDPOINT
+// যদি আপনার ড্যাশবোর্ডে অন্য URL দেখায়, তবে সেটি বসান (যেমন: api.justcall.com)
 const JUSCALL_BASE_URL = 'https://api.juscall.global';
 
 async function getJusCallAccessToken() {
@@ -11,8 +11,10 @@ async function getJusCallAccessToken() {
   const clientSecret = process.env.JUSCALL_CLIENT_SECRET;
 
   if (!email || !password || !clientId || !clientSecret) {
-    throw new Error('Missing JusCall environment variables. Check Vercel Env Vars.');
+    throw new Error('Missing Env Vars. Check Vercel Environment Variables.');
   }
+
+  console.log(`[Auth] Requesting token for: ${email}`);
 
   try {
     const response = await fetch(`${JUSCALL_BASE_URL}/oauth/token`, {
@@ -29,26 +31,34 @@ async function getJusCallAccessToken() {
       }).toString(),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Auth Failed: ${response.status} - ${errorText}`);
+    const text = await response.text();
+    
+    let data: any = {};
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      data = { rawText: text };
     }
 
-    const data = await response.json();
+    if (!response.ok) {
+      // এখানে ঠিক কোন এরর আসছে তা দেখা যাবে
+      throw new Error(`Auth Failed: ${response.status} - ${JSON.stringify(data)}`);
+    }
+
     return data.access_token;
   } catch (error: any) {
-    console.error('Auth Error:', error.message);
+    console.error('[Auth] Error Details:', error.message);
     throw error;
   }
 }
 
-async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 500) {
+async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 1000) {
   for (let i = 0; i < retries; i++) {
     try {
       return await fetch(url, options);
     } catch (error: any) {
       if (i === retries - 1) throw error;
-      console.warn(`Fetch failed, retrying in ${delay}ms (Attempt ${i + 1}/${retries}): ${error.message}`);
+      console.warn(`[Network] Fetch failed, retrying in ${delay}ms (Attempt ${i + 1}/${retries}): ${error.message}`);
       await new Promise(res => setTimeout(res, delay));
     }
   }
@@ -63,27 +73,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Phone number is required' }, { status: 400 });
     }
 
-    // 1. Get Token
+    // ১. টোকেন আনা
     const token = await getJusCallAccessToken();
+    console.log('[Auth] Token acquired successfully.');
 
-    // 2. Determine 'from' number
+    // ২. 'from' নাম্বার ডিসাইন
     const finalFrom = from || process.env.JUSCALL_FROM_NUMBER;
     
     if (!finalFrom) {
       return NextResponse.json({ 
-        error: 'No "from" number specified. Set JUSCALL_FROM_NUMBER in environment variables or pass "from" in request.' 
+        error: 'No "from" number specified. Set JUSCALL_FROM_NUMBER in environment variables.' 
       }, { status: 400 });
     }
 
-    // 3. Prepare Call Payload
+    // ৩. কল পে-লোড
     const callPayload = {
       to: phone,
       from: finalFrom,
     };
 
-    console.log(`Initiating call from ${finalFrom} to ${phone} via ${JUSCALL_BASE_URL}`);
+    console.log(`[Call] Initiating call from ${finalFrom} to ${phone}`);
 
-    // 4. Initiate Call via JusCall Global API with Retry
+    // ৪. কল ইনিশিয়েট (Retry সহ)
     const callResponse = await fetchWithRetry(
       `${JUSCALL_BASE_URL}/api/v1/calls`, 
       {
@@ -96,17 +107,23 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    const result = await callResponse.json();
+    const resultText = await callResponse.text();
+    let result: any = {};
+    try {
+      result = JSON.parse(resultText);
+    } catch (e) {
+      result = { rawText: resultText };
+    }
 
     if (!callResponse.ok) {
-      console.error('JusCall API Error:', callResponse.status, result);
+      console.error('[Call] API Error:', callResponse.status, result);
       return NextResponse.json({ 
         error: `JusCall API returned ${callResponse.status}`, 
         details: result 
       }, { status: callResponse.status });
     }
 
-    // 5. Return Success
+    // ৫. সাকসেস
     return NextResponse.json({ 
       success: true, 
       callId: result.id, 
@@ -114,7 +131,7 @@ export async function POST(req: NextRequest) {
     });
 
   } catch (error: any) {
-    console.error('Server Error:', error);
+    console.error('[Server] Error:', error);
     return NextResponse.json({ error: 'Server Error', message: error.message }, { status: 500 });
   }
 }
