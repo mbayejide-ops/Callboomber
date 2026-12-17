@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef } from 'react';
 
 export default function Home() {
+  // Initialize as string to match input value type and avoid TS errors
   const [numbersInput, setNumbersInput] = useState('');
-  const [repeatCount, setRepeatCount] = useState(1);
+  const [repeatCount, setRepeatCount] = useState('1'); 
   const [isBlasting, setIsBlasting] = useState(false);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const [logs, setLogs] = useState<string[]>([]);
@@ -28,7 +29,13 @@ export default function Home() {
       return;
     }
 
-    const count = parseInt(repeatCount) || 1;
+    // Parse repeat count safely
+    const count = parseInt(repeatCount, 10);
+    if (isNaN(count) || count < 1) {
+      alert('Please enter a valid repeat count (integer >= 1).');
+      return;
+    }
+
     const totalCalls = numbers.length * count;
 
     setIsBlasting(true);
@@ -98,6 +105,10 @@ export default function Home() {
 
   const progressPercent = progress.total > 0 ? (progress.current / progress.total) * 100 : 0;
 
+  // Helper to calculate total for display
+  const detectedNumbers = numbersInput.split('\n').filter(n => n.trim()).length;
+  const displayTotal = detectedNumbers * (parseInt(repeatCount, 10) || 1);
+
   return (
     <div className="min-h-screen bg-gray-900 text-white p-8 font-sans">
       <div className="max-w-4xl mx-auto">
@@ -120,7 +131,7 @@ export default function Home() {
               disabled={isBlasting}
             />
             <div className="mt-2 text-sm text-gray-500">
-              {numbersInput.split('\n').filter(n => n.trim()).length} numbers detected
+              {detectedNumbers} numbers detected
             </div>
           </div>
 
@@ -135,12 +146,12 @@ export default function Home() {
                 min="1"
                 max="100"
                 value={repeatCount}
-                onChange={(e) => setRepeatCount(parseInt(e.target.value))}
+                onChange={(e) => setRepeatCount(e.target.value)}
                 className="w-full bg-gray-900 border border-gray-700 rounded p-2 text-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 disabled={isBlasting}
               />
               <div className="mt-2 text-sm text-gray-500">
-                Total Calls: {numbersInput.split('\n').filter(n => n.trim()).length * (parseInt(repeatCount) || 1)}
+                Total Calls: {displayTotal}
               </div>
             </div>
 
