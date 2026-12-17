@@ -5,11 +5,14 @@ const JUSCALL_BASE_URL = 'https://api.juscall.global';
 
 // Helper to get Access Token from JusCall Global
 async function getJusCallAccessToken() {
-  // Use Env Vars if available, otherwise fallback to hardcoded values for local dev
-  const email = process.env.JUSCALL_EMAIL || 'your_email@company.com';
-  const password = process.env.JUSCALL_PASSWORD || 'your_strong_password';
-  const clientId = process.env.JUSCALL_CLIENT_ID || 'your_client_id';
-  const clientSecret = process.env.JUSCALL_CLIENT_SECRET || 'your_client_secret';
+  const email = process.env.JUSCALL_EMAIL;
+  const password = process.env.JUSCALL_PASSWORD;
+  const clientId = process.env.JUSCALL_CLIENT_ID;
+  const clientSecret = process.env.JUSCALL_CLIENT_SECRET;
+
+  if (!email || !password || !clientId || !clientSecret) {
+    throw new Error('Missing JusCall environment variables. Check .env.local or Vercel Env Vars.');
+  }
 
   try {
     const response = await fetch(`${JUSCALL_BASE_URL}/oauth/token`, {
@@ -33,8 +36,8 @@ async function getJusCallAccessToken() {
 
     const data = await response.json();
     return data.access_token;
-  } catch (error) {
-    console.error('Error getting token from JusCall Global:', error);
+  } catch (error: any) {
+    console.error('Auth Error:', error.message);
     throw error;
   }
 }
@@ -51,17 +54,28 @@ export async function POST(req: NextRequest) {
     // 1. Get Token
     const token = await getJusCallAccessToken();
 
-    // 2. Prepare Call Payload
-    // 'from' is optional if you have a default number, but good to specify
+    // 2. Determine 'from' number
+    // If 'from' is not provided in request, use env var
+    const finalFrom = from || process.env.JUSCALL_FROM_NUMBER;
+    
+    if (!finalFrom) {
+      return NextResponse.json({ 
+        error: 'No "from" number specified. Set JUSCALL_FROM_NUMBER in environment variables or pass "from" in request.' 
+      }, { status: 400 });
+    }
+
+    // 3. Prepare Call Payload
+    // JusCall Global API v1 usually expects 'to' and 'from'
     const callPayload = {
       to: phone,
-      from: from || process.env.JUSCALL_FROM_NUMBER,
-      direction: 'outbound',
-      // You can add metadata if needed
-      // metadata: { source: 'auto-blaster' }
+      from: finalFrom,
+      // direction is often implicit for POST /calls, but can be added if needed
+      // direction: 'outbound', 
     };
 
-    // 3. Initiate Call via JusCall Global API
+    console.log(`Initiating call from ${finalFrom} to ${phone}`);
+
+    // 4. Initiate Call via JusCall Global API
     const callResponse = await fetch(`${JUSCALL_BASE_URL}/api/v1/calls`, {
       method: 'POST',
       headers: {
@@ -74,18 +88,22 @@ export async function POST(req: NextRequest) {
     const result = await callResponse.json();
 
     if (!callResponse.ok) {
-      return NextResponse.json({ error: 'API Call Failed', details: result }, { status: callResponse.status });
+      console.error('JusCall API Error:', callResponse.status, result);
+      return NextResponse.json({ 
+        error: `JusCall API returned ${callResponse.status}`, 
+        details: result 
+      }, { status: callResponse.status });
     }
 
-    // 4. Return Success
-    // 'result.id' is the call_id. 
+    // 5. Return Success
     return NextResponse.json({ 
       success: true, 
       callId: result.id, 
-      message: `Call initiated to ${phone} via JusCall Global` 
+      message: `Call initiated to ${phone}` 
     });
 
   } catch (error: any) {
+    console.error('Server Error:', error);
     return NextResponse.json({ error: 'Server Error', message: error.message }, { status: 500 });
   }
 }
